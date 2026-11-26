@@ -197,7 +197,7 @@ if df.empty:
     st.stop()
 
 c2.caption(f"Última leitura do Outlook: {df['ATUALIZADO_EM'].iloc[0] or '—'} · "
-           "o agente lê as respostas ao ligar o PC, às 11h e às 15h")
+           "o agente lê as respostas de hora em hora, das 7h às 17h (seg a sex), e ao ligar o PC")
 
 ok = df["STATUS"].isin(["vai_entregar", "coleta_aguardando_dados", "coleta_pendente", "recebido"])
 m = st.columns(6)
