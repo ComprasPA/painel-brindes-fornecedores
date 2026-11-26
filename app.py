@@ -1,10 +1,15 @@
-"""Painel de acompanhamento dos brindes de fim de ano (Streamlit Cloud, somente leitura).
+"""Painel de acompanhamento dos brindes de fim de ano (Streamlit Cloud).
 
 Os dados vêm da aba Brindes_Acompanhamento da planilha Google, atualizada pelo agente
 que roda no PC do Compras (agente-brindes-fornecedores) a cada leitura do Outlook.
-Secrets: SPREADSHEET_ID e [gcp_service_account] (os mesmos do painel do regime tributário).
+Contatos feitos por WhatsApp/ligação são registrados aqui: vão para a aba Brindes_Ajustes
+(o agente incorpora no acompanhamento) e já atualizam a linha do fornecedor na hora.
+Secrets: SPREADSHEET_ID e [gcp_service_account] (os mesmos do painel do regime tributário);
+opcional SENHA_EDICAO para exigir senha ao registrar contato.
 """
+import datetime
 import re
+from zoneinfo import ZoneInfo
 
 import gspread
 import pandas as pd
@@ -52,7 +57,7 @@ def planilha():
         raise RuntimeError("Secrets sem SPREADSHEET_ID")
     planilha_id = planilha_id.split("/d/")[-1].split("/")[0]  # aceita o link inteiro
     cli = gspread.authorize(Credentials.from_service_account_info(
-        info, scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"]))
+        info, scopes=["https://www.googleapis.com/auth/spreadsheets"]))
     return cli.open_by_key(planilha_id)
 
 
@@ -86,35 +91,98 @@ def carregar_contatos() -> dict:
     return contatos
 
 
-@st.dialog("📇 Contato do Fornecedor")
-def mostrar_contato(cnpj: str, fornecedor: str) -> None:
-    st.markdown(f"**{fornecedor}**")
+ABA_AJUSTES = "Brindes_Ajustes"
+COLUNAS_AJUSTES = ["DATA_HORA", "CNPJ", "FORNECEDOR", "CANAL", "STATUS", "ENDERECO_COLETA", "CONTATO_COLETA",
+                   "OBSERVACAO", "APLICADO_EM"]
+CANAIS = ["WhatsApp", "Ligação", "E-mail", "Presencial"]
+
+
+def registrar_ajuste(linha: dict, canal: str, status: str, endereco: str, contato: str, obs: str) -> None:
+    """Grava o contato feito na aba Brindes_Ajustes (o agente do PC incorpora no acompanhamento)
+    e já atualiza a linha do fornecedor na aba do painel, para aparecer na hora."""
+    sh = planilha()
+    agora = datetime.datetime.now(ZoneInfo("America/Manaus")).strftime("%d/%m/%Y %H:%M")
+    try:
+        aj = sh.worksheet(ABA_AJUSTES)
+    except gspread.WorksheetNotFound:
+        aj = sh.add_worksheet(ABA_AJUSTES, rows=500, cols=len(COLUNAS_AJUSTES))
+        aj.update([COLUNAS_AJUSTES], "A1")
+    aj.append_row([agora, linha["CNPJ"], linha["FORNECEDOR"], canal, status, endereco, contato, obs, ""],
+                  value_input_option="RAW")
+    ws = sh.worksheet(ABA)
+    cab = ws.row_values(1)
+    cnpjs = ws.col_values(cab.index("CNPJ") + 1)
+    if linha["CNPJ"] not in cnpjs:
+        return
+    n = cnpjs.index(linha["CNPJ"]) + 1
+    novos = {"STATUS": status, "SITUACAO": STATUS[status], "ENDERECO_COLETA": endereco, "CONTATO_COLETA": contato,
+             "OBSERVACAO": obs, "ULTIMO_CONTATO": f"{agora} · {canal}"}
+    ws.batch_update([{"range": gspread.utils.rowcol_to_a1(n, cab.index(k) + 1), "values": [[v]]}
+                     for k, v in novos.items() if k in cab], value_input_option="RAW")
+
+
+@st.dialog("📇 Contato do Fornecedor", width="large")
+def mostrar_contato(linha: dict) -> None:
+    cnpj, fornecedor = linha["CNPJ"], linha["FORNECEDOR"]
+    st.markdown(f"**{fornecedor}** · {linha.get('SITUACAO', '')}")
     try:
         c = carregar_contatos().get(cnpj.zfill(14), {})
     except Exception as e:
         st.error(f"Não foi possível ler o cadastro de fornecedores: {e}")
-        return
+        c = {}
     if not c:
         st.warning("Este fornecedor ainda não está no cadastro de fornecedores.")
-        return
-    for rotulo, chave in (("Contato (celular/WhatsApp)", "CONTATO"), ("Vendedor", "VENDEDOR"), ("E-mail", "EMAIL"),
-                          ("Telefone fixo", "TELEFONE_FIXO"), ("Endereço", "ENDERECO")):
-        valor = c.get(chave, "")
-        if not valor:
-            st.caption(f"{rotulo}: não cadastrado")
-            continue
-        st.caption(rotulo)
-        st.code(valor, language=None, wrap_lines=True)
-    botoes = st.columns(2)
-    celular = re.sub(r"\D", "", c.get("CONTATO", ""))
-    if len(celular) in (10, 11):
-        botoes[0].link_button("💬 Abrir WhatsApp", f"https://wa.me/55{celular}", use_container_width=True)
-    if c.get("EMAIL"):
-        email = re.split(r"[;,\s]+", c["EMAIL"])[0]
-        botoes[1].link_button("✉️ Enviar e-mail", f"mailto:{email}", use_container_width=True)
+    else:
+        for rotulo, chave in (("Contato (celular/WhatsApp)", "CONTATO"), ("Vendedor", "VENDEDOR"),
+                              ("E-mail", "EMAIL"), ("Telefone fixo", "TELEFONE_FIXO"), ("Endereço", "ENDERECO")):
+            valor = c.get(chave, "")
+            if not valor:
+                st.caption(f"{rotulo}: não cadastrado")
+                continue
+            st.caption(rotulo)
+            st.code(valor, language=None, wrap_lines=True)
+        botoes = st.columns(2)
+        celular = re.sub(r"\D", "", c.get("CONTATO", ""))
+        if len(celular) in (10, 11):
+            botoes[0].link_button("💬 Abrir WhatsApp", f"https://wa.me/55{celular}", use_container_width=True)
+        if c.get("EMAIL"):
+            email = re.split(r"[;,\s]+", c["EMAIL"])[0]
+            botoes[1].link_button("✉️ Enviar e-mail", f"mailto:{email}", use_container_width=True)
+
+    st.divider()
+    st.markdown("**📞 Registrar contato**")
+    if linha.get("ULTIMO_CONTATO"):
+        st.caption(f"Último contato registrado: {linha['ULTIMO_CONTATO']}")
+    with st.form(f"registro_{cnpj}"):
+        canal = st.radio("Contato feito via", CANAIS, horizontal=True)
+        chaves = list(STATUS)
+        atual = linha.get("STATUS") if linha.get("STATUS") in STATUS else "aguardando"
+        status = st.selectbox("Situação", chaves, index=chaves.index(atual), format_func=STATUS.get)
+        col = st.columns(2)
+        endereco = col[0].text_area("Endereço da coleta", linha.get("ENDERECO_COLETA", ""), height=80)
+        contato = col[1].text_area("Pessoa / telefone para a coleta", linha.get("CONTATO_COLETA", ""), height=80)
+        obs = st.text_area("Observação", linha.get("OBSERVACAO", ""), placeholder="Ex.: falei com a Leire, vai enviar até sexta")
+        senha_exigida = str(st.secrets.get("SENHA_EDICAO", ""))
+        senha = st.text_input("Senha", type="password") if senha_exigida else ""
+        if st.form_submit_button("💾 Salvar contato", type="primary"):
+            if senha_exigida and senha != senha_exigida:
+                st.error("Senha incorreta.")
+                return
+            try:
+                registrar_ajuste(linha, canal, status, endereco.strip(), contato.strip(), obs.strip())
+            except Exception as e:
+                st.error(f"Não foi possível salvar: {e}")
+                return
+            carregar.clear()
+            st.session_state["versao_tabela"] = st.session_state.get("versao_tabela", 0) + 1  # limpa a seleção
+            st.session_state.pop("contato_aberto", None)
+            st.session_state["salvo"] = f"Contato com {fornecedor} registrado ({canal} · {STATUS[status]})."
+            st.rerun()
 
 
 st.title("🎁 Brindes – Confraternização de Fim de Ano")
+if "salvo" in st.session_state:
+    st.success(st.session_state.pop("salvo"))
 c1, c2 = st.columns([1, 5])
 if c1.button("🔄 Atualizar"):
     carregar.clear()
@@ -142,16 +210,23 @@ m[5].metric("Não responderam", int((df["STATUS"] == "aguardando").sum()))
 st.caption(f"Respondeu – revisar: {int((df['STATUS'] == 'revisar').sum())} · "
            f"E-mail não entregue: {int((df['STATUS'] == 'nao_entregue').sum())} · "
            f"Brinde recebido: {int((df['STATUS'] == 'recebido').sum())} · "
-           f"Cobrados (2º e-mail): {int((df['COBRADO_EM'] != '').sum())}")
+           f"Cobrados: 1ª vez {int((df['COBRADO_EM'] != '').sum())}"
+           + (f", 2ª vez {int((df['COBRADO2_EM'] != '').sum())}" if "COBRADO2_EM" in df else "")
+           + (f" · Contatos por telefone/WhatsApp registrados: {int((df['ULTIMO_CONTATO'] != '').sum())}"
+              if "ULTIMO_CONTATO" in df else ""))
+for coluna in ("COBRADO2_EM", "ULTIMO_CONTATO"):
+    if coluna not in df:
+        df[coluna] = ""
 
 abas = st.tabs(["Coletar", "Vão entregar", "Revisar", "Não responderam", "Não vão contribuir", "Todos"])
 filtros = [["coleta_aguardando_dados", "coleta_pendente"], ["vai_entregar"], ["revisar", "nao_entregue"],
            ["aguardando"], ["recusou"], list(STATUS)]
-padrao = ["FORNECEDOR", "CURVA", "EMAILS", "SITUACAO", "ENVIADO_EM", "COBRADO_EM", "RESPONDEU_EM", "RESPOSTA",
+padrao = ["FORNECEDOR", "CURVA", "EMAILS", "SITUACAO", "ULTIMO_CONTATO", "ENVIADO_EM", "COBRADO_EM", "COBRADO2_EM",
+          "RESPONDEU_EM", "RESPOSTA", "NOSSA_RESPOSTA", "OBSERVACAO"]
+coleta = ["FORNECEDOR", "SITUACAO", "ULTIMO_CONTATO", "RESPONDEU_EM", "ENDERECO_COLETA", "CONTATO_COLETA",
           "NOSSA_RESPOSTA", "OBSERVACAO"]
-coleta = ["FORNECEDOR", "SITUACAO", "RESPONDEU_EM", "ENDERECO_COLETA", "CONTATO_COLETA", "NOSSA_RESPOSTA",
-          "OBSERVACAO"]
-config = {"SITUACAO": "Situação", "RESPOSTA": st.column_config.TextColumn("Resposta", width="large"),
+config = {"SITUACAO": "Situação", "ULTIMO_CONTATO": "Contato (tel./WhatsApp)", "COBRADO_EM": "1ª cobrança",
+          "COBRADO2_EM": "2ª cobrança", "RESPOSTA": st.column_config.TextColumn("Resposta", width="large"),
           "ENDERECO_COLETA": st.column_config.TextColumn("Endereço", width="large"),
           "CONTATO_COLETA": st.column_config.TextColumn("Contato", width="medium")}
 for n, (aba, filtro) in enumerate(zip(abas, filtros)):
@@ -159,12 +234,14 @@ for n, (aba, filtro) in enumerate(zip(abas, filtros)):
         sub = df[df["STATUS"].isin(filtro)].sort_values("FORNECEDOR").reset_index(drop=True)
         evento = st.dataframe(sub[coleta if filtro[0] == "coleta_aguardando_dados" else padrao], hide_index=True,
                               use_container_width=True, column_config=config, on_select="rerun",
-                              selection_mode="single-row", key=f"tabela_{n}")
-        st.caption(f"{len(sub)} fornecedor(es) · clique na linha do fornecedor para ver o contato do vendedor")
+                              selection_mode="single-row",
+                              key=f"tabela_{n}_{st.session_state.get('versao_tabela', 0)}")
+        st.caption(f"{len(sub)} fornecedor(es) · clique na linha do fornecedor para ver o contato do vendedor "
+                   "e registrar uma ligação/WhatsApp")
         linhas = evento.selection.rows
         escolha = (n, sub.loc[linhas[0], "CNPJ"]) if linhas else None
         if escolha and escolha != st.session_state.get("contato_aberto"):  # abre só quando a seleção muda
             st.session_state["contato_aberto"] = escolha
-            mostrar_contato(escolha[1], sub.loc[linhas[0], "FORNECEDOR"])
+            mostrar_contato(sub.loc[linhas[0]].to_dict())
         elif not escolha and st.session_state.get("contato_aberto", (None,))[0] == n:
             st.session_state.pop("contato_aberto")
