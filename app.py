@@ -28,12 +28,31 @@ div[data-testid="stMetricValue"]{font-size:1.8rem}
 </style><div class="assinatura">Created by SS.</div>""", unsafe_allow_html=True)
 
 
+def credencial() -> tuple[dict, str]:
+    """Aceita [gcp_service_account], [connections.gsheets] ou os campos soltos (mesmo padrão do painel do regime)."""
+    s = st.secrets
+    chaves = list(s.keys())
+    planilha_id = str(s.get("SPREADSHEET_ID", ""))
+    if "gcp_service_account" in s:
+        return dict(s["gcp_service_account"]), planilha_id
+    gs = s.get("connections", {}).get("gsheets")
+    if gs:
+        gs = dict(gs)
+        return {k: v for k, v in gs.items() if k != "spreadsheet"}, planilha_id or str(gs.get("spreadsheet", ""))
+    if "private_key" in s and "client_email" in s:
+        return {k: s[k] for k in chaves if k != "SPREADSHEET_ID"}, planilha_id
+    raise RuntimeError(f"Secrets sem a credencial do Google (chaves encontradas: {', '.join(chaves) or 'nenhuma'})")
+
+
 @st.cache_data(ttl=300, show_spinner="Carregando...")
 def carregar() -> pd.DataFrame:
-    info = dict(st.secrets["gcp_service_account"])
+    info, planilha_id = credencial()
+    if not planilha_id:
+        raise RuntimeError("Secrets sem SPREADSHEET_ID")
+    planilha_id = planilha_id.split("/d/")[-1].split("/")[0]  # aceita o link inteiro
     cli = gspread.authorize(Credentials.from_service_account_info(
         info, scopes=["https://www.googleapis.com/auth/spreadsheets.readonly"]))
-    valores = cli.open_by_key(st.secrets["SPREADSHEET_ID"]).worksheet(ABA).get_all_values()
+    valores = cli.open_by_key(planilha_id).worksheet(ABA).get_all_values()
     return pd.DataFrame(valores[1:], columns=valores[0]) if len(valores) > 1 else pd.DataFrame()
 
 
