@@ -200,16 +200,16 @@ c2.caption(f"Última leitura do Outlook: {df['ATUALIZADO_EM'].iloc[0] or '—'} 
            "o agente lê as respostas de hora em hora, das 7h às 17h (seg a sex), e ao ligar o PC")
 
 ok = df["STATUS"].isin(["vai_entregar", "coleta_aguardando_dados", "coleta_pendente", "recebido"])
-m = st.columns(6)
+m = st.columns(7)
 m[0].metric("Enviados", len(df))
 m[1].metric("Deram OK", int(ok.sum()))
 m[2].metric("Vão entregar", int((df["STATUS"] == "vai_entregar").sum()))
 m[3].metric("Coletar", int(df["STATUS"].isin(["coleta_aguardando_dados", "coleta_pendente"]).sum()))
-m[4].metric("Não vão contribuir", int((df["STATUS"] == "recusou").sum()))
-m[5].metric("Não responderam", int((df["STATUS"] == "aguardando").sum()))
+m[4].metric("🎁 Recebidos", int((df["STATUS"] == "recebido").sum()))
+m[5].metric("Não vão contribuir", int((df["STATUS"] == "recusou").sum()))
+m[6].metric("Não responderam", int((df["STATUS"] == "aguardando").sum()))
 st.caption(f"Respondeu – revisar: {int((df['STATUS'] == 'revisar').sum())} · "
            f"E-mail não entregue: {int((df['STATUS'] == 'nao_entregue').sum())} · "
-           f"Brinde recebido: {int((df['STATUS'] == 'recebido').sum())} · "
            f"Cobrados: 1ª vez {int((df['COBRADO_EM'] != '').sum())}"
            + (f", 2ª vez {int((df['COBRADO2_EM'] != '').sum())}" if "COBRADO2_EM" in df else "")
            + (f" · Contatos por telefone/WhatsApp registrados: {int((df['ULTIMO_CONTATO'] != '').sum())}"
@@ -218,8 +218,9 @@ for coluna in ("COBRADO2_EM", "ULTIMO_CONTATO"):
     if coluna not in df:
         df[coluna] = ""
 
-abas = st.tabs(["Coletar", "Vão entregar", "Revisar", "Não responderam", "Não vão contribuir", "Todos"])
-filtros = [["coleta_aguardando_dados", "coleta_pendente"], ["vai_entregar"], ["revisar", "nao_entregue"],
+abas = st.tabs(["Coletar", "Vão entregar", "🎁 Recebidos", "Revisar", "Não responderam", "Não vão contribuir",
+                "Todos"])
+filtros = [["coleta_aguardando_dados", "coleta_pendente"], ["vai_entregar"], ["recebido"], ["revisar", "nao_entregue"],
            ["aguardando"], ["recusou"], list(STATUS)]
 padrao = ["FORNECEDOR", "CURVA", "EMAILS", "SITUACAO", "ULTIMO_CONTATO", "ENVIADO_EM", "COBRADO_EM", "COBRADO2_EM",
           "RESPONDEU_EM", "RESPOSTA", "NOSSA_RESPOSTA", "OBSERVACAO"]
