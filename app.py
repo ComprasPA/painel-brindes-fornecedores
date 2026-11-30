@@ -201,7 +201,7 @@ c2.caption(f"Última leitura do Outlook: {df['ATUALIZADO_EM'].iloc[0] or '—'} 
 
 ok = df["STATUS"].isin(["vai_entregar", "coleta_aguardando_dados", "coleta_pendente", "recebido"])
 m = st.columns(7)
-m[0].metric("Enviados", len(df))
+m[0].metric("Enviados", int((df["ENVIADO_EM"] != "").sum()))  # quem entregou sem carta não conta
 m[1].metric("Deram OK", int(ok.sum()))
 m[2].metric("Vão entregar", int((df["STATUS"] == "vai_entregar").sum()))
 m[3].metric("Coletar", int(df["STATUS"].isin(["coleta_aguardando_dados", "coleta_pendente"]).sum()))
