@@ -218,7 +218,18 @@ for coluna in ("COBRADO2_EM", "ULTIMO_CONTATO"):
     if coluna not in df:
         df[coluna] = ""
 
-abas = st.tabs(["Coletar", "Vão entregar", "🎁 Recebidos", "Revisar", "Não responderam", "Não vão contribuir",
+busca = st.text_input("🔎 Filtrar fornecedor", placeholder="Digite parte do nome ou do CNPJ")
+tabela = df
+if busca.strip():
+    termo = busca.strip().upper()
+    digitos = re.sub(r"\D", "", termo)
+    achou = df["FORNECEDOR"].str.upper().str.contains(termo, regex=False)
+    if len(digitos) >= 3:
+        achou |= df["CNPJ"].str.contains(digitos, regex=False)
+    tabela = df[achou]
+    st.caption(f"{len(tabela)} fornecedor(es) encontrado(s) para \"{busca.strip()}\"")
+
+abas = st.tabs(["Coletar","Vão entregar", "🎁 Recebidos", "Revisar", "Não responderam", "Não vão contribuir",
                 "Todos"])
 filtros = [["coleta_aguardando_dados", "coleta_pendente"], ["vai_entregar"], ["recebido"], ["revisar", "nao_entregue"],
            ["aguardando"], ["recusou"], list(STATUS)]
@@ -232,7 +243,7 @@ config = {"SITUACAO": "Situação", "ULTIMO_CONTATO": "Contato (tel./WhatsApp)",
           "CONTATO_COLETA": st.column_config.TextColumn("Contato", width="medium")}
 for n, (aba, filtro) in enumerate(zip(abas, filtros)):
     with aba:
-        sub = df[df["STATUS"].isin(filtro)].sort_values("FORNECEDOR").reset_index(drop=True)
+        sub = tabela[tabela["STATUS"].isin(filtro)].sort_values("FORNECEDOR").reset_index(drop=True)
         evento = st.dataframe(sub[coleta if filtro[0] == "coleta_aguardando_dados" else padrao], hide_index=True,
                               use_container_width=True, column_config=config, on_select="rerun",
                               selection_mode="single-row",
