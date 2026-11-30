@@ -193,8 +193,10 @@ def incluir_fornecedor(ja_listados: set) -> None:
         except Exception as e:
             st.error(f"Não foi possível ler o cadastro de fornecedores: {e}")
             cadastro = {}
-        opcoes = sorted((f"{c.get('FORNECEDOR') or '(sem nome)'} · {cnpj}" for cnpj, c in cadastro.items()
-                         if cnpj not in ja_listados), key=str.upper)
+        # quem já está na lista aparece com a situação atual (e não é incluído de novo)
+        opcoes = sorted((f"{c.get('FORNECEDOR') or '(sem nome)'} · {cnpj}"
+                         + (f" · já na lista: {ja_listados[cnpj]}" if cnpj in ja_listados else "")
+                         for cnpj, c in cadastro.items()), key=str.upper)
         with st.form("incluir_fornecedor"):
             escolha = st.selectbox("Fornecedor do cadastro", opcoes, index=None,
                                    placeholder="Digite para buscar pelo nome ou CNPJ")
@@ -213,14 +215,15 @@ def incluir_fornecedor(ja_listados: set) -> None:
             st.error("Senha incorreta.")
             return
         if escolha:
-            nome, cnpj = escolha.rsplit(" · ", 1)
+            nome, cnpj = escolha.split(" · ")[:2]
         else:
             cnpj, nome = re.sub(r"\D", "", cnpj_digitado), nome_digitado.strip().upper()
             if len(cnpj) != 14 or not nome:
                 st.error("Escolha um fornecedor do cadastro ou informe CNPJ (14 dígitos) e nome.")
                 return
         if cnpj in ja_listados:
-            st.warning(f"{nome} já está na lista. Use a busca e clique na linha para registrar o contato.")
+            st.warning(f"{nome} já está na lista ({ja_listados[cnpj]}). Use o filtro de fornecedor e clique na "
+                       "linha para registrar o contato.")
             return
         try:
             registrar_ajuste({"CNPJ": cnpj, "FORNECEDOR": nome}, canal, status, "", "", obs.strip())
@@ -279,7 +282,26 @@ if busca.strip():
     if len(digitos) >= 3:
         achou |= df["CNPJ"].str.contains(digitos, regex=False)
     tabela = df[achou]
-    st.caption(f"{len(tabela)} fornecedor(es) encontrado(s) para \"{busca.strip()}\"")
+    st.caption(f"{len(tabela)} fornecedor(es) encontrado(s) para \"{busca.strip()}\" · clique na linha para ver o "
+               "contato e registrar uma ligação/WhatsApp")
+    if not tabela.empty:  # resultado da busca já com a situação de cada fornecedor
+        res = tabela.sort_values("FORNECEDOR").reset_index(drop=True)
+        ev = st.dataframe(res[["FORNECEDOR", "SITUACAO", "ULTIMO_CONTATO", "RESPONDEU_EM", "ENDERECO_COLETA",
+                               "CONTATO_COLETA", "OBSERVACAO"]], hide_index=True, use_container_width=True,
+                          column_config={"FORNECEDOR": st.column_config.TextColumn("Fornecedor", width="large"),
+                                         "SITUACAO": st.column_config.TextColumn("Situação", width="medium"),
+                                         "ULTIMO_CONTATO": "Contato (tel./WhatsApp)", "RESPONDEU_EM": "Respondeu em",
+                                         "ENDERECO_COLETA": "Endereço da coleta", "CONTATO_COLETA": "Contato da coleta",
+                                         "OBSERVACAO": "Observação"},
+                          on_select="rerun", selection_mode="single-row",
+                          key=f"busca_{st.session_state.get('versao_tabela', 0)}")
+        sel = ev.selection.rows
+        escolha_busca = ("busca", res.loc[sel[0], "CNPJ"]) if sel else None
+        if escolha_busca and escolha_busca != st.session_state.get("contato_aberto"):
+            st.session_state["contato_aberto"] = escolha_busca
+            mostrar_contato(res.loc[sel[0]].to_dict())
+        elif not escolha_busca and st.session_state.get("contato_aberto", (None,))[0] == "busca":
+            st.session_state.pop("contato_aberto")
 
 abas = st.tabs(["Coletar","Vão entregar", "🎁 Recebidos", "Revisar", "Não responderam", "Não vão contribuir",
                 "Todos"])
@@ -312,4 +334,4 @@ for n, (aba, filtro) in enumerate(zip(abas, filtros)):
 
 if st.button("➕ Incluir fornecedor", help="Para quem não recebeu a carta mas entrou em contato ou entregou brinde",
              type="tertiary"):
-    incluir_fornecedor(set(df["CNPJ"]))
+    incluir_fornecedor(dict(zip(df["CNPJ"], df["SITUACAO"])))
