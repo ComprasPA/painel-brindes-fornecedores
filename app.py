@@ -78,7 +78,7 @@ def carregar_contatos() -> dict:
     cab = ws.row_values(1)
     if "CNPJ" not in cab:
         return {}
-    cols = [c for c in ["CNPJ"] + CAMPOS_CONTATO if c in cab]
+    cols = [c for c in ["CNPJ", "FORNECEDOR"] + CAMPOS_CONTATO if c in cab]
     letra = lambda c: gspread.utils.rowcol_to_a1(1, cab.index(c) + 1).rstrip("1")
     blocos = ws.batch_get([f"{letra(c)}2:{letra(c)}" for c in cols])
     n = max(len(b) for b in blocos)
@@ -112,11 +112,13 @@ def registrar_ajuste(linha: dict, canal: str, status: str, endereco: str, contat
     ws = sh.worksheet(ABA)
     cab = ws.row_values(1)
     cnpjs = ws.col_values(cab.index("CNPJ") + 1)
-    if linha["CNPJ"] not in cnpjs:
-        return
-    n = cnpjs.index(linha["CNPJ"]) + 1
     novos = {"STATUS": status, "SITUACAO": STATUS[status], "ENDERECO_COLETA": endereco, "CONTATO_COLETA": contato,
              "OBSERVACAO": obs, "ULTIMO_CONTATO": f"{agora} · {canal}"}
+    if linha["CNPJ"] not in cnpjs:  # fornecedor incluído manualmente: nova linha (o agente cria no acompanhamento)
+        nova = {**novos, "CNPJ": linha["CNPJ"], "FORNECEDOR": linha["FORNECEDOR"], "CURVA": "fora da ABC"}
+        ws.append_row([nova.get(c, "") for c in cab], value_input_option="RAW")
+        return
+    n = cnpjs.index(linha["CNPJ"]) + 1
     ws.batch_update([{"range": gspread.utils.rowcol_to_a1(n, cab.index(k) + 1), "values": [[v]]}
                      for k, v in novos.items() if k in cab], value_input_option="RAW")
 
@@ -180,6 +182,55 @@ def mostrar_contato(linha: dict) -> None:
             st.rerun()
 
 
+def incluir_fornecedor(ja_listados: set) -> None:
+    """Inclui um fornecedor que não recebeu a carta (ex.: entregou brinde por conta própria)."""
+    with st.expander("➕ Incluir fornecedor fora da lista"):
+        st.caption("Para quem não recebeu a carta mas entrou em contato ou entregou brinde. "
+                   "Escolha no cadastro de fornecedores ou digite CNPJ e nome.")
+        try:
+            cadastro = carregar_contatos()
+        except Exception as e:
+            st.error(f"Não foi possível ler o cadastro de fornecedores: {e}")
+            cadastro = {}
+        opcoes = sorted((f"{c.get('FORNECEDOR') or '(sem nome)'} · {cnpj}" for cnpj, c in cadastro.items()
+                         if cnpj not in ja_listados), key=str.upper)
+        with st.form("incluir_fornecedor", clear_on_submit=True):
+            escolha = st.selectbox("Fornecedor do cadastro", opcoes, index=None,
+                                   placeholder="Digite para buscar pelo nome ou CNPJ")
+            col = st.columns([1, 2])
+            cnpj_digitado = col[0].text_input("ou CNPJ", placeholder="00.000.000/0000-00")
+            nome_digitado = col[1].text_input("e nome do fornecedor")
+            canal = st.radio("Contato feito via", CANAIS, horizontal=True, index=CANAIS.index("Presencial"))
+            chaves = list(STATUS)
+            status = st.selectbox("Situação", chaves, index=chaves.index("recebido"), format_func=STATUS.get)
+            obs = st.text_area("Observação", placeholder="Ex.: entregou o brinde na recepção sem ter recebido a carta")
+            senha_exigida = str(st.secrets.get("SENHA_EDICAO", ""))
+            senha = st.text_input("Senha", type="password") if senha_exigida else ""
+            if not st.form_submit_button("➕ Incluir", type="primary"):
+                return
+        if senha_exigida and senha != senha_exigida:
+            st.error("Senha incorreta.")
+            return
+        if escolha:
+            nome, cnpj = escolha.rsplit(" · ", 1)
+        else:
+            cnpj, nome = re.sub(r"\D", "", cnpj_digitado), nome_digitado.strip().upper()
+            if len(cnpj) != 14 or not nome:
+                st.error("Escolha um fornecedor do cadastro ou informe CNPJ (14 dígitos) e nome.")
+                return
+        if cnpj in ja_listados:
+            st.warning(f"{nome} já está na lista. Use a busca e clique na linha para registrar o contato.")
+            return
+        try:
+            registrar_ajuste({"CNPJ": cnpj, "FORNECEDOR": nome}, canal, status, "", "", obs.strip())
+        except Exception as e:
+            st.error(f"Não foi possível incluir: {e}")
+            return
+        carregar.clear()
+        st.session_state["salvo"] = f"{nome} incluído como \"{STATUS[status]}\"."
+        st.rerun()
+
+
 st.title("🎁 Brindes – Confraternização de Fim de Ano")
 if "salvo" in st.session_state:
     st.success(st.session_state.pop("salvo"))
@@ -218,6 +269,7 @@ for coluna in ("COBRADO2_EM", "ULTIMO_CONTATO"):
     if coluna not in df:
         df[coluna] = ""
 
+incluir_fornecedor(set(df["CNPJ"]))
 busca = st.text_input("🔎 Filtrar fornecedor", placeholder="Digite parte do nome ou do CNPJ")
 tabela = df
 if busca.strip():
