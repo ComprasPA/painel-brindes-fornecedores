@@ -269,8 +269,11 @@ for coluna in ("COBRADO2_EM", "ULTIMO_CONTATO"):
     if coluna not in df:
         df[coluna] = ""
 
-incluir_fornecedor(set(df["CNPJ"]))
-busca = st.text_input("🔎 Filtrar fornecedor", placeholder="Digite parte do nome ou do CNPJ")
+lado = st.columns(2)  # inclusão e filtro lado a lado
+with lado[0]:
+    incluir_fornecedor(set(df["CNPJ"]))
+busca = lado[1].text_input("🔎 Filtrar fornecedor", placeholder="🔎 Filtrar fornecedor: digite parte do nome ou do CNPJ",
+                           label_visibility="collapsed")
 tabela = df
 if busca.strip():
     termo = busca.strip().upper()
