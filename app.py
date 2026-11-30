@@ -282,31 +282,16 @@ if busca.strip():
     if len(digitos) >= 3:
         achou |= df["CNPJ"].str.contains(digitos, regex=False)
     tabela = df[achou]
-    st.caption(f"{len(tabela)} fornecedor(es) encontrado(s) para \"{busca.strip()}\" · clique na linha para ver o "
-               "contato e registrar uma ligação/WhatsApp")
-    if not tabela.empty:  # resultado da busca já com a situação de cada fornecedor
-        res = tabela.sort_values("FORNECEDOR").reset_index(drop=True)
-        ev = st.dataframe(res[["FORNECEDOR", "SITUACAO", "ULTIMO_CONTATO", "RESPONDEU_EM", "ENDERECO_COLETA",
-                               "CONTATO_COLETA", "OBSERVACAO"]], hide_index=True, use_container_width=True,
-                          column_config={"FORNECEDOR": st.column_config.TextColumn("Fornecedor", width="large"),
-                                         "SITUACAO": st.column_config.TextColumn("Situação", width="medium"),
-                                         "ULTIMO_CONTATO": "Contato (tel./WhatsApp)", "RESPONDEU_EM": "Respondeu em",
-                                         "ENDERECO_COLETA": "Endereço da coleta", "CONTATO_COLETA": "Contato da coleta",
-                                         "OBSERVACAO": "Observação"},
-                          on_select="rerun", selection_mode="single-row",
-                          key=f"busca_{st.session_state.get('versao_tabela', 0)}")
-        sel = ev.selection.rows
-        escolha_busca = ("busca", res.loc[sel[0], "CNPJ"]) if sel else None
-        if escolha_busca and escolha_busca != st.session_state.get("contato_aberto"):
-            st.session_state["contato_aberto"] = escolha_busca
-            mostrar_contato(res.loc[sel[0]].to_dict())
-        elif not escolha_busca and st.session_state.get("contato_aberto", (None,))[0] == "busca":
-            st.session_state.pop("contato_aberto")
+    st.caption(f"{len(tabela)} fornecedor(es) encontrado(s) para \"{busca.strip()}\"")
 
-abas = st.tabs(["Coletar","Vão entregar", "🎁 Recebidos", "Revisar", "Não responderam", "Não vão contribuir",
-                "Todos"])
+ROTULOS = ["Coletar", "Vão entregar", "🎁 Recebidos", "Revisar", "Não responderam", "Não vão contribuir", "Todos"]
 filtros = [["coleta_aguardando_dados", "coleta_pendente"], ["vai_entregar"], ["recebido"], ["revisar", "nao_entregue"],
            ["aguardando"], ["recusou"], list(STATUS)]
+if busca.strip() != st.session_state.get("ultima_busca", ""):  # nova busca: abre a aba da situação do fornecedor
+    st.session_state["ultima_busca"] = busca.strip()
+    if busca.strip() and not tabela.empty:
+        st.session_state["aba"] = next(r for r, f in zip(ROTULOS, filtros) if tabela["STATUS"].isin(f).any())
+abas = st.tabs(ROTULOS, key="aba", on_change="rerun")
 padrao = ["FORNECEDOR", "CURVA", "EMAILS", "SITUACAO", "ULTIMO_CONTATO", "ENVIADO_EM", "COBRADO_EM", "COBRADO2_EM",
           "RESPONDEU_EM", "RESPOSTA", "NOSSA_RESPOSTA", "OBSERVACAO"]
 coleta = ["FORNECEDOR", "SITUACAO", "ULTIMO_CONTATO", "RESPONDEU_EM", "ENDERECO_COLETA", "CONTATO_COLETA",
