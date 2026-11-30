@@ -182,9 +182,10 @@ def mostrar_contato(linha: dict) -> None:
             st.rerun()
 
 
+@st.dialog("➕ Incluir fornecedor fora da lista", width="large")
 def incluir_fornecedor(ja_listados: set) -> None:
     """Inclui um fornecedor que não recebeu a carta (ex.: entregou brinde por conta própria)."""
-    with st.expander("➕ Incluir fornecedor fora da lista"):
+    with st.container():
         st.caption("Para quem não recebeu a carta mas entrou em contato ou entregou brinde. "
                    "Escolha no cadastro de fornecedores ou digite CNPJ e nome.")
         try:
@@ -194,7 +195,7 @@ def incluir_fornecedor(ja_listados: set) -> None:
             cadastro = {}
         opcoes = sorted((f"{c.get('FORNECEDOR') or '(sem nome)'} · {cnpj}" for cnpj, c in cadastro.items()
                          if cnpj not in ja_listados), key=str.upper)
-        with st.form("incluir_fornecedor", clear_on_submit=True):
+        with st.form("incluir_fornecedor"):
             escolha = st.selectbox("Fornecedor do cadastro", opcoes, index=None,
                                    placeholder="Digite para buscar pelo nome ou CNPJ")
             col = st.columns([1, 2])
@@ -269,11 +270,7 @@ for coluna in ("COBRADO2_EM", "ULTIMO_CONTATO"):
     if coluna not in df:
         df[coluna] = ""
 
-lado = st.columns(2)  # inclusão e filtro lado a lado
-with lado[0]:
-    incluir_fornecedor(set(df["CNPJ"]))
-busca = lado[1].text_input("🔎 Filtrar fornecedor", placeholder="🔎 Filtrar fornecedor: digite parte do nome ou do CNPJ",
-                           label_visibility="collapsed")
+busca = st.text_input("🔎 Filtrar fornecedor", placeholder="Digite parte do nome ou do CNPJ")
 tabela = df
 if busca.strip():
     termo = busca.strip().upper()
@@ -312,3 +309,7 @@ for n, (aba, filtro) in enumerate(zip(abas, filtros)):
             mostrar_contato(sub.loc[linhas[0]].to_dict())
         elif not escolha and st.session_state.get("contato_aberto", (None,))[0] == n:
             st.session_state.pop("contato_aberto")
+
+if st.button("➕ Incluir fornecedor", help="Para quem não recebeu a carta mas entrou em contato ou entregou brinde",
+             type="tertiary"):
+    incluir_fornecedor(set(df["CNPJ"]))
